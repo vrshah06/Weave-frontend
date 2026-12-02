@@ -13,7 +13,7 @@ import Confirmations from "./pages/Confirmations";
 import FailedRetry from "./pages/FailedRetry";
 import Settings from "./pages/Settings";
 
-import { getLatestRun, createRun, stopRun as apiStopRun, createRunEventSource } from "./api";
+import { getLatestRun, createRun, stopRun as apiStopRun, createRunEventSource, fetchDates } from "./api";
 
 // Map RunStatus → simple UI status words the existing components already understand
 function deriveUiStatus(run) {
@@ -118,7 +118,17 @@ export default function App() {
 
   const handleStart = async (date = null) => {
     try {
-      const appointmentDate = date || state.appointmentDate || new Date().toISOString().split("T")[0];
+      setState((prev) => ({ ...prev, error: null }));
+      let appointmentDate = date;
+      if (!appointmentDate) {
+        try {
+          const data = await fetchDates();
+          if (data.dates && data.dates.length > 0) {
+            appointmentDate = data.dates[0];
+          }
+        } catch { /* fall back to state or today */ }
+      }
+      appointmentDate = appointmentDate || state.appointmentDate || new Date().toISOString().split("T")[0];
       const run = await createRun(appointmentDate, state.mode);
       setState((prev) => ({ ...prev, ...buildState(run), logs: [] }));
       subscribeToRun(run.id);

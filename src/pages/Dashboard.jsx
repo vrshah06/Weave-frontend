@@ -49,11 +49,11 @@ export default function Dashboard({ state, onStart, onStop, onModeChange }) {
   return (
     <div className="space-y-6">
       {/* ERROR ALERT */}
-      {error && (
+      {(error || state.error) && (
         <div className="p-4 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs flex items-center justify-between shadow-sm">
           <div className="flex items-center gap-2">
             <AlertTriangle className="h-4 w-4 text-rose-600 shrink-0" />
-            <span>{error}</span>
+            <span>{error || state.error}</span>
           </div>
           <button onClick={() => setError(null)} className="font-bold text-rose-700">Dismiss</button>
         </div>

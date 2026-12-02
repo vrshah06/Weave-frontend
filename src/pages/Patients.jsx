@@ -1,24 +1,68 @@
 import React, { useState, useEffect } from "react";
-import { Users, History, Phone, Clock, CheckCircle2, XCircle, AlertTriangle } from "lucide-react";
-import { fetchPatients, fetchPatientAppointments } from "../api";
+import { Users, History } from "lucide-react";
+import { fetchPatientAppointments, fetchDates, fetchAppointments } from "../api";
+
+function parseTimeToMinutes(timeStr) {
+  if (!timeStr || typeof timeStr !== "string") return 0;
+  const match = timeStr.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)?$/i);
+  if (!match) return 0;
+  let hours = parseInt(match[1], 10);
+  const minutes = parseInt(match[2], 10);
+  const period = match[3] ? match[3].toUpperCase() : null;
+  if (period === "PM" && hours < 12) hours += 12;
+  if (period === "AM" && hours === 12) hours = 0;
+  return hours * 60 + minutes;
+}
 
 export default function Patients() {
+  const [dates, setDates] = useState([]);
+  const [selectedDate, setSelectedDate] = useState("");
   const [patients, setPatients] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedPatient, setSelectedPatient] = useState(null);
   const [history, setHistory] = useState([]);
   const [historyLoading, setHistoryLoading] = useState(false);
-  const [totalCount, setTotalCount] = useState(0);
 
+  // Load the dates that have appointments (newest first), same as the Appointments page
   useEffect(() => {
-    fetchPatients("", 50, 0)
+    fetchDates()
       .then((data) => {
-        setPatients(data.items || []);
-        setTotalCount(data.total || 0);
+        if (data.dates && data.dates.length > 0) {
+          setDates(data.dates);
+          setSelectedDate(data.dates[0]);
+        } else {
+          setLoading(false);
+        }
       })
-      .catch((err) => console.error("Error fetching patients:", err))
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        console.error("Error fetching dates:", err);
+        setLoading(false);
+      });
   }, []);
+
+  // Patients with an appointment on the selected date, ordered by appointment time
+  useEffect(() => {
+    if (!selectedDate) return;
+    setLoading(true);
+    fetchAppointments(selectedDate)
+      .then((data) => {
+        const rows = (data.appointments || [])
+          .slice()
+          .sort((a, b) => parseTimeToMinutes(a.appointmentTime) - parseTimeToMinutes(b.appointmentTime))
+          .map((a) => ({
+            id: a.patientId,
+            appointmentId: a.id,
+            fullName: a.patientName,
+            phone: a.phone,
+            appointmentTime: a.appointmentTime,
+            provider: a.provider,
+            status: a.status,
+          }));
+        setPatients(rows);
+      })
+      .catch((err) => console.error("Error fetching patients for date:", err))
+      .finally(() => setLoading(false));
+  }, [selectedDate]);
 
   const openHistoryModal = async (patient) => {
     setSelectedPatient(patient);
@@ -45,7 +89,21 @@ export default function Patients() {
             <p className="text-xs text-slate-500">Complete historical records for all patient reminders</p>
           </div>
         </div>
-        <span className="text-xs font-mono text-slate-500">{totalCount} Total Patients</span>
+        <div className="flex items-center gap-3">
+          <label className="text-xs font-semibold text-slate-600">Select Date:</label>
+          <select
+            value={selectedDate}
+            onChange={(e) => setSelectedDate(e.target.value)}
+            className="px-4 py-2 rounded-xl bg-slate-50 border border-slate-300 text-xs font-bold text-blue-700 focus:outline-none focus:border-blue-500 shadow-sm"
+          >
+            {dates.map((d) => (
+              <option key={d} value={d}>
+                {d}
+              </option>
+            ))}
+          </select>
+          <span className="text-xs font-mono text-slate-500">{patients.length} Patients</span>
+        </div>
       </div>
 
       <div className="bg-white border border-slate-200 rounded-2xl overflow-hidden shadow-sm">
@@ -55,30 +113,50 @@ export default function Patients() {
               <tr>
                 <th className="py-3 px-4">Patient Name</th>
                 <th className="py-3 px-4">Phone Number</th>
-                <th className="py-3 px-4">Created Date</th>
+                <th className="py-3 px-4">Time</th>
+                <th className="py-3 px-4">Provider</th>
+                <th className="py-3 px-4">Reminder Status</th>
                 <th className="py-3 px-4 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
               {loading ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-slate-500">
-                    Loading patient directory from MongoDB...
+                  <td colSpan={6} className="py-8 text-center text-slate-500">
+                    Loading patients from MongoDB...
                   </td>
                 </tr>
               ) : patients.length === 0 ? (
                 <tr>
-                  <td colSpan={4} className="py-8 text-center text-slate-500">
-                    No patient records stored in MongoDB yet.
+                  <td colSpan={6} className="py-8 text-center text-slate-500">
+                    {selectedDate
+                      ? `No patients have appointments on ${selectedDate}.`
+                      : "No patient records stored in MongoDB yet. Upload a CSV to import records."}
                   </td>
                 </tr>
               ) : (
                 patients.map((p) => (
-                  <tr key={p.id} className="hover:bg-slate-50 transition-colors">
+                  <tr key={p.appointmentId} className="hover:bg-slate-50 transition-colors">
                     <td className="py-3 px-4 font-bold text-slate-900">{p.fullName}</td>
                     <td className="py-3 px-4 font-mono text-slate-700">{p.phone}</td>
-                    <td className="py-3 px-4 text-slate-500 font-mono">
-                      {new Date(p.createdAt).toLocaleDateString()}
+                    <td className="py-3 px-4 font-mono text-blue-700 font-semibold">{p.appointmentTime}</td>
+                    <td className="py-3 px-4 text-slate-600">{p.provider}</td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`inline-flex items-center px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                          p.status === "SENT"
+                            ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
+                            : p.status === "FAILED"
+                            ? "bg-rose-50 text-rose-700 border border-rose-200"
+                            : p.status === "SKIPPED"
+                            ? "bg-amber-50 text-amber-700 border border-amber-200"
+                            : p.status === "NEEDS_REVIEW"
+                            ? "bg-orange-50 text-orange-700 border border-orange-200"
+                            : "bg-blue-50 text-blue-700 border border-blue-200"
+                        }`}
+                      >
+                        {p.status}
+                      </span>
                     </td>
                     <td className="py-3 px-4 text-right">
                       <button
